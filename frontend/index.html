@@ -3,22 +3,36 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="按股票代码查询 A 股和美股的模拟行情与价格走势。">
+    <meta name="description" content="检索 A 股新闻、公告与券商研报，查看来源和原文清洗对照。">
     <meta property="og:title" content="行情簿 · 股票查询">
-    <meta property="og:description" content="按股票代码查询 A 股和美股的模拟行情与价格走势。">
-    <title>行情簿 · 股票查询</title>
+    <meta property="og:description" content="按 A 股代码或关键词查看新闻、公告与券商研报。">
+    <title>行情簿 · A 股信息检索</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="/styles.css">
     <script type="module" src="/app.js"></script>
+    <script type="module" src="/feed.js"></script>
   </head>
   <body>
     <header class="masthead">
       <div class="shell masthead-inner">
         <div class="brand"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></span>行情簿</div>
-        <span class="mode"><i aria-hidden="true"></i> 模拟行情</span>
+        <a class="mode" href="#quotes-section">查看模拟行情 ↓</a>
       </div>
     </header>
     <main class="shell">
+      <section class="intro" aria-labelledby="feed-title">
+        <div class="intro-copy"><h1 id="feed-title">A 股信息检索</h1><p>检索财经新闻、上市公司公告和券商研报。</p></div>
+        <form id="feed-form" role="search" aria-label="场外信息检索">
+          <label class="visually-hidden" for="feed-query">股票代码或关键词</label>
+          <div class="search-field"><span class="search-icon" aria-hidden="true"></span><input id="feed-query" value="600519" maxlength="48" required placeholder="代码、公司名称或关键词"><button class="search-button">检索</button></div>
+          <div class="examples"><span>试试</span><button type="button" data-query="600519">贵州茅台</button><button type="button" data-query="000001">平安银行</button><button type="button" data-query="回购">回购</button></div>
+        </form>
+      </section>
+      <section aria-label="检索结果" class="card feed-card">
+        <h2 id="feed-heading">采集结果</h2><p id="feed-status" role="status"></p>
+        <div id="feed-tabs" aria-label="按来源筛选"></div><div id="feed-list"></div>
+      </section>
+      <details id="quotes-section"><summary>模拟行情与历史走势</summary>
       <section class="intro" aria-labelledby="page-title">
         <div class="intro-copy">
           <h1 id="page-title">股票行情查询</h1>
@@ -88,6 +102,7 @@
           </section>
         </div>
       </div>
+      </details>
     </main>
     <footer class="shell footer"><span>行情簿</span><p>所有报价与走势图均为模拟数据，仅用于功能演示。</p></footer>
   </body>

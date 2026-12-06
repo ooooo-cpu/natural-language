@@ -1,38 +1,31 @@
-# 行情簿 · 股票查询
+# 行情簿 · A 股场外信息
 
-在网页输入股票代码，前端通过 HTTP 调用独立的报价 API，再将 JSON 渲染为报价、交易概览和可切换区间的走势图。包含 AAPL、NVDA、MSFT、TSLA、600519、000001 六个代码，数据日期固定为 2025-03-07，所有报价与历史价格均为模拟数据。
+输入股票代码、公司简称或主题关键词，页面会查询财经新闻、公司公告和券商研报，按发布时间排列。标题链接可回到发布页，展开每条记录即可对照原始节选与清洗后的文本。原有模拟行情位于页面底部。
 
-## 本地运行
+## 运行
 
-需要 Node.js 20 或更新版本。项目没有第三方依赖。
+需要 Node.js 20.19 或更新版本。在项目根目录运行：
 
-```sh
+~~~sh
+npm ci
 npm start
-```
+~~~
 
-打开 [http://localhost:3000](http://localhost:3000)，输入 `NVDA` 或 `600519` 并点击「查询」。生产环境可通过 `PORT` 环境变量指定端口。
+打开 http://localhost:3000 。使用 npm test 运行离线回归测试，使用 npm run build 构建原项目的 Worker 入口。完整采集服务运行于 Node，Worker 入口仅支持原有行情 API。
 
-## API
+## 采集与存储
 
-| 路径 | 用途 |
-| --- | --- |
-| `GET /api/health` | 服务状态与数据来源 |
-| `GET /api/quote?symbol=AAPL` | 报价、涨跌、开盘价、最高价、最低价、前收盘价、成交量与 90 个模拟交易日的收盘价 |
+- 新闻来自东方财富财经新闻搜索，保留原媒体名称、原始搜索摘要和文章链接。
+- 公告使用东方财富公司公告列表与公告内容接口，采集公告首页文本节选。主题检索限 A 股代码段。
+- 研报使用东方财富研报中心列表与券商报告详情页，采集报告正文节选。详情不可用时明确标记为列表摘要或仅标题。
+- 股票代码和公司简称通过证券搜索匹配。其他关键词直接查询各来源。每个来源每次最多取 5 条。清洗解析 HTML、解码实体、规范化全角字符并合并空白。按链接以及同类、同发布方、同日的清洗标题去重。
+- 原始和清洗字段、发布方、发布时间、源链接及抓取时间结构化存储。每个查询保留最近 150 条。成功查询缓存 10 分钟，部分失败 1 分钟后可重试；失败来源保留上次归档，页面显示本次各来源状态。
+- 默认原子写入 data/ 下的 JSON 文件。设置 DATABASE_URL 后写入 PostgreSQL，首次使用自动建表。DATA_DIR 可更改文件路径。免费 Render Web Service 本地文件会随着重新部署或休眠丢失，需连接数据库才能跨实例保留新增记录。
+- 已归档的贵州茅台样本见 [结构化 JSON](examples/600519.json)。[新闻](examples/600519-news.png)、[公告](examples/600519-notice.png) 和 [研报](examples/600519-research.png) 截图均来自真实采集页面。上游不可用时，该股票可展示这份带采集时间的归档。
 
-代码支持 1–5 位英文字母或 6 位数字，查询时自动去掉首尾空白并转换为大写。格式错误返回 `400`，未收录代码返回 `404`，调用方式错误返回 `405`。
+## API 和部署
 
-## 部署
+GET /api/feed?q=600519 返回查询词、解析出的股票、各来源状态、本次检查时间和去重后的 items。可将 q 换成公司名称或主题词。时间字段 publishedAt 使用来源的北京时间；fetchedAt 和 checkedAt 为 UTC ISO 时间戳。GET /api/health 返回存储模式与服务版本。原有 GET /api/quote?symbol=AAPL 仍可使用。
 
-### Render 免费部署
+原 Render 服务为 https://stock-lookup-8kqa.onrender.com 。Node Web Service 的构建命令是 npm run build（prebuild 自动安装锁定依赖），启动命令为 npm start。render.yaml 提供 Web Service 和免费 PostgreSQL 的 Blueprint 配置。独立创建的已有服务需要在 Render 中绑定连接串或同步 Blueprint 才能使用数据库；免费数据库受 Render 免费实例期限限制。
 
-将项目推送到 GitHub、GitLab 或 Bitbucket 后，在 Render 中选择 [New Blueprint](https://dashboard.render.com/blueprints) 并连接该仓库。Render 会读取根目录的 `render.yaml`。确认后，Render 会使用免费 Web Service 配置构建和部署，并提供 `onrender.com` 访问地址。
-
-### Worker 构建
-
-```sh
-npm run build
-```
-
-该命令生成 Worker 入口 `dist/server/index.js`，可用于 ChatGPT Sites 的服务端部署。也可以直接部署到支持 Node.js 的服务，启动命令为 `npm start`。
-
-前端位于 `frontend/`，报价 API 位于 `backend/`。本地和生产环境通过同一站点入口提供前端文件与 `/api/*`，浏览器使用相对地址发起 HTTP 请求。

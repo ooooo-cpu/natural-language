@@ -3,9 +3,18 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node server/local.mjs",
+    "test": "node --test",
+    "prebuild": "npm ci --ignore-scripts --no-audit --no-fund",
     "build": "node scripts/build.mjs"
+  },
+  "dependencies": {
+    "html-to-text": "^9.0.5",
+    "pg": "^8.23.1",
+    "undici": "^6.29.2"
   }
 }
