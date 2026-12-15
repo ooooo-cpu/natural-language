@@ -13,7 +13,7 @@ export function createApp(assets, collect, fetcher) {
   return function handleRequest(request) {
     const url = new URL(request.url);
     if (url.pathname === '/api/health' && collect && request.method === 'GET') {
-      return Response.json({status: 'ok', source: 'market', quoteSource: 'eastmoney/tencent', quoteVersion: 2, feedVersion: 1,
+      return Response.json({status: 'ok', source: 'market', quoteSource: 'eastmoney/tencent/sina', quoteVersion: 2, feedVersion: 1,
         archive: typeof process !== 'undefined' && process.env.DATABASE_URL ? 'postgres' : 'filesystem'});
     }
     if (url.pathname === '/api/feed') {

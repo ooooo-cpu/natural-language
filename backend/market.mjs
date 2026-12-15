@@ -77,21 +77,35 @@ async function quoteSnapshot(ticker, fetcher) {
   if (parts?.[2] !== ticker.slice(2) || !/^\d{14}$/.test(parts[30])) return null;
   if (![3, 4, 5, 33, 34].every(i => Number.isFinite(+parts[i]) && +parts[i] > 0) ||
       !Number.isFinite(+parts[6]) || +parts[6] < 0) return null;
-  return { asOf: formatTime(parts[30]), price: +parts[3], previousClose: +parts[4], open: +parts[5],
+  return { name: parts[1], asOf: formatTime(parts[30]), price: +parts[3], previousClose: +parts[4], open: +parts[5],
     high: +parts[33], low: +parts[34], volume: +parts[6] / volumeDivisor(ticker), quoteSource: '腾讯财经' };
 }
 
+async function sina(ticker, period, fetcher) {
+  const scale = period === 'day' ? 240 : periods[period];
+  const params = new URLSearchParams({ symbol: ticker, scale, ma: 'no', datalen: 360 });
+  const url = 'https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData?' + params;
+  const rows = JSON.parse(await request(url, fetcher));
+  if (!Array.isArray(rows)) throw invalid();
+  const bars = normalizeBars(rows.map(row =>
+    [row.day.slice(0, 16), row.open, row.close, row.high, row.low, row.volume]), period, 100);
+  if (!bars.length) throw invalid();
+  return { bars, source: '新浪财经' };
+}
+
 async function history(ticker, period, fetcher) {
-  try {
-    return await eastmoney(ticker, period, fetcher);
-  } catch (first) {
+  // Tencent may return just one daily bar and no minutes for Beijing listings.
+  const providers = ticker.startsWith('bj') ? [sina, eastmoney] : [eastmoney, tencent, sina];
+  let unavailable = false;
+  for (const provider of providers) {
     try {
-      return await tencent(ticker, period, fetcher);
-    } catch (second) {
-      if (first.status === 404 && second.status === 404) throw first;
-      throw Object.assign(new Error('行情源暂时无法连接，请稍后重试。'), { status: 503 });
+      return await provider(ticker, period, fetcher);
+    } catch (error) {
+      if (error.status !== 404) unavailable = true;
     }
   }
+  if (!unavailable) throw invalid();
+  throw Object.assign(new Error('行情源暂时无法连接，请稍后重试。'), { status: 503 });
 }
 
 export async function loadMarket(symbol, period, fetcher = fetch) {
@@ -102,7 +116,8 @@ export async function loadMarket(symbol, period, fetcher = fetch) {
   const [series, snapshot] = await Promise.all([
     history(ticker, period, fetcher), quoteSnapshot(ticker, fetcher).catch(() => null),
   ]);
-  const { bars, name, source } = series;
+  const { bars, source } = series;
+  const name = series.name || snapshot?.name || symbol;
   const last = bars.at(-1);
   const date = last.date.slice(0, 10);
   const today = bars.filter(b => b.date.startsWith(date));
