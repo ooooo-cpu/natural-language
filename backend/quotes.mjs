@@ -1,10 +1,10 @@
+import { marketQuote } from './market.mjs';
+
 const listings = [
   ['AAPL', '苹果', 'Apple Inc.', 'NASDAQ', 'USD', 233.64, 0.0142, 44978132],
   ['NVDA', '英伟达', 'NVIDIA Corporation', 'NASDAQ', 'USD', 148.22, -0.0128, 138821671],
   ['MSFT', '微软', 'Microsoft Corporation', 'NASDAQ', 'USD', 427.18, 0.0084, 18203151],
   ['TSLA', '特斯拉', 'Tesla, Inc.', 'NASDAQ', 'USD', 314.62, -0.0211, 65910114],
-  ['600519', '贵州茅台', 'Kweichow Moutai Co., Ltd.', '上交所', 'CNY', 1478.50, 0.0112, 3201156],
-  ['000001', '平安银行', 'Ping An Bank Co., Ltd.', '深交所', 'CNY', 11.86, 0.0051, 52902218],
 ];
 
 const endDate = Date.UTC(2025, 2, 7);
@@ -41,17 +41,23 @@ const quotes = new Map(listings.map(([symbol, name, company, exchange, currency,
   }];
 }));
 
-export function quoteApi(request, url) {
+export function quoteApi(request, url, fetcher) {
   if (request.method !== 'GET') {
     return Response.json({ error: '此接口仅支持 GET 请求。' }, { status: 405, headers: { Allow: 'GET' } });
   }
-  if (url.pathname === '/api/health') return Response.json({ status: 'ok', source: 'mock' });
+  if (url.pathname === '/api/health') return Response.json({ status: 'ok', source: 'market', quoteVersion: 2 });
   if (url.pathname !== '/api/quote') {
     return Response.json({ error: '这个接口不存在。' }, { status: 404 });
   }
   const symbol = (url.searchParams.get('symbol') ?? '').trim().toUpperCase();
   if (!/^(?:[A-Z]{1,5}|\d{6})$/.test(symbol)) {
     return Response.json({ error: '请输入 1–5 位英文字母或 6 位数字的股票代码。' }, { status: 400 });
+  }
+  if (/^\d{6}$/.test(symbol)) {
+    return marketQuote(symbol, url.searchParams.get('period') ?? 'day', fetcher)
+      .then(data => Response.json(data, { headers: { 'Cache-Control': 'no-store' } }))
+      .catch(error => Response.json({ error: error.status ? error.message : '行情暂时不可用。' },
+        { status: error.status || 503 }));
   }
   const quote = quotes.get(symbol);
   if (!quote) {

@@ -1,5 +1,4 @@
 const byId = id => document.getElementById(id);
-const input = byId('feed-query');
 const list = byId('feed-list');
 const tabs = byId('feed-tabs');
 let latest, filter = '', active;
@@ -45,13 +44,12 @@ function render() {
   if (!list.children.length) list.append(el('p', '当前范围内无已归档记录。'));
 }
 
-async function search(value) {
-  const query = value.trim();
+export async function searchFeed(query) {
+  active?.abort();
   if (!query) return;
-  input.value = query; active?.abort();
   const controller = new AbortController(); active = controller;
   tabs.replaceChildren(); list.replaceChildren();
-  byId('feed-heading').textContent = query;
+  byId('feed-heading').textContent = '场外资讯 · ' + query;
   byId('feed-status').textContent = '正在查询新闻、公告和研报…';
   try {
     const response = await fetch('/api/feed?q=' + encodeURIComponent(query), { signal: controller.signal });
@@ -59,17 +57,14 @@ async function search(value) {
     if (active !== controller) return;
     if (!response.ok) throw new Error(data.error || '采集失败，请重试。');
     latest = data; filter = '';
-    byId('feed-heading').textContent = data.stock ? [data.stock.name, data.stock.code].filter(Boolean).join(' · ') : query;
+    byId('feed-heading').textContent = '场外资讯 · ' + (data.stock ? data.stock.name || data.stock.code : query);
     const successes = data.sources.filter(s => s.ok).length;
     byId('feed-status').textContent = '已归档 ' + data.items.length + ' 条 · 上次检查 ' + formatCheck(data.checkedAt) +
       '（北京） · ' + successes + '/3 个来源响应' + (data.cached ? ' · 缓存结果' : '') +
       (successes < 3 ? ' · 未响应来源保留历史记录' : '') + ' · 按发布时间排序';
     render();
+    return data.stock;
   } catch (e) {
     if (active === controller) byId('feed-status').textContent = e.message || '查询失败，请重试。';
   }
 }
-byId('feed-form').addEventListener('submit', e => { e.preventDefault(); search(input.value); });
-document.querySelectorAll('[data-query]').forEach(btn => btn.onclick = () => search(btn.dataset.query));
-document.querySelector('a[href="#quotes-section"]').onclick = () => { byId('quotes-section').open = true; };
-search(new URL(location.href).searchParams.get('q')?.slice(0, 48) || '600519');

@@ -1,205 +1,148 @@
+import { searchFeed } from './feed.js';
+import { showChart, resetZoom, resizeChart } from './chart.js';
+
 const $ = id => document.getElementById(id);
-const setText = (id, text) => { $(id).textContent = text; };
-const number = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const integer = new Intl.NumberFormat('en-US');
-const signed = value => `${value >= 0 ? '+' : '−'}${number.format(Math.abs(value))}`;
-const quotePanel = $('quote');
-const status = $('status');
-const input = $('symbol');
-const canvas = $('chart');
-const tooltip = $('tooltip');
-const ctx = canvas.getContext('2d');
-const exampleButtons = document.querySelectorAll('[data-symbol]');
-let quote;
-let days = 30;
-let pending;
-let chartLayout;
+const input = $('feed-query');
+const money = value => value == null ? '—' : value.toFixed(2);
+const signed = value => (value > 0 ? '+' : '') + money(value);
+const demos = ['AAPL', 'NVDA', 'MSFT', 'TSLA'];
+let current, symbol, pending, generation = 0;
+let period = 'day', days = 30;
 
-function updateStatus(message = '', error = false) {
-  status.textContent = message;
-  status.hidden = !message;
-  status.classList.toggle('error', error);
+function status(message = '', isError = false) {
+  $('status').textContent = message;
+  $('status').hidden = !message;
+  $('status').classList.toggle('error', isError);
 }
 
-function renderQuote(data) {
-  setText('company-name', data.name);
-  setText('company-mark', data.name[0]);
-  setText('company-details', `${data.symbol} · ${data.company}`);
-  setText('exchange', data.exchange);
-  setText('price', number.format(data.price));
-  setText('currency', data.currency);
-  setText('chart-currency', data.currency);
-  setText('change', `${signed(data.change)} (${signed(data.changePercent)}%)`);
-  $('change').className = `change ${data.change >= 0 ? 'positive' : 'negative'}`;
-  setText('as-of', `数据日期 ${data.asOf}`);
-  setText('open', number.format(data.open));
-  setText('high', number.format(data.high));
-  setText('low', number.format(data.low));
-  setText('previous-close', number.format(data.previousClose));
-  setText('volume', integer.format(data.volume));
-  for (const button of exampleButtons) {
-    button.classList.toggle('selected', button.dataset.symbol === data.symbol);
+function render({ keepZoom = false } = {}) {
+  const data = current;
+  const demo = data.source === 'mock';
+  $('quote').hidden = false;
+  $('company-name').textContent = data.name;
+  $('code').textContent = data.symbol;
+  $('exchange').textContent = data.exchange;
+  $('price').textContent = money(data.price);
+  $('value').className = data.change > 0 ? 'rise' : data.change < 0 ? 'fall' : '';
+  $('change').textContent = data.change === null ? '—' : signed(data.change);
+  $('percent').textContent = data.changePercent === null ? '—' : signed(data.changePercent) + '%';
+  for (const field of ['open', 'high', 'low']) {
+    $(field).textContent = money(data[field]);
+    $(field).className = !data.previousClose ? '' : data[field] > data.previousClose ? 'rise' : data[field] < data.previousClose ? 'fall' : '';
   }
-  quotePanel.hidden = false;
-  drawChart();
+  $('previous-close').textContent = money(data.previousClose);
+  $('volume').textContent = data.volume.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) + (demo ? ' 股' : ' 手');
+  $('amplitude').textContent = data.previousClose ? money((data.high - data.low) * 100 / data.previousClose) + '%' : '—';
+  $('as-of').textContent = demo ? '美股模拟 · ' + data.asOf : data.asOf + ' 北京时间';
+  $('periods').hidden = demo;
+  $('demo-periods').hidden = !demo;
+  $('indicators').hidden = demo;
+  $('refresh').hidden = demo;
+  $('source').textContent = demo ? '模拟收盘价 · 美元' :
+    '报价 ' + data.quoteSource + ' · 图表 ' + data.source + ' · 不复权 · 元 / 手';
+  for (const button of document.querySelectorAll('[data-period]')) {
+    button.setAttribute('aria-pressed', String(period === button.dataset.period));
+  }
+  for (const button of document.querySelectorAll('[data-days]')) {
+    button.setAttribute('aria-pressed', String(days === +button.dataset.days));
+  }
+  document.title = data.name + ' ' + data.symbol + ' · 行情簿';
+  showChart(data, days, keepZoom);
 }
 
-async function search(rawSymbol) {
-  const symbol = rawSymbol.trim().toUpperCase();
-  input.value = symbol;
+async function loadQuote(nextPeriod, refresh = false) {
+  if (!symbol) return;
   pending?.abort();
   const controller = new AbortController();
   pending = controller;
-  updateStatus(`正在查询 ${symbol || '股票代码'}…`);
+  $('refresh').disabled = true;
+  if (!refresh) status('正在读取 ' + symbol + ' 行情…');
   try {
-    const response = await fetch(`/api/quote?symbol=${encodeURIComponent(symbol)}`, {
-      signal: controller.signal,
-    });
+    const response = await fetch('/api/quote?' + new URLSearchParams({ symbol, period: nextPeriod }),
+      { signal: controller.signal });
     const data = await response.json();
     if (pending !== controller) return;
-    if (!response.ok) {
-      updateStatus(data.error ?? '查询失败，请重试。', true);
-      return;
+    if (!response.ok) throw new Error(data.error || '查询失败，请重试。');
+    current = data;
+    period = nextPeriod;
+    status(data.stale ? '行情源暂时不可用，正在显示上次成功获取的数据。' : '', data.stale);
+    render({ keepZoom: refresh });
+  } catch (error) {
+    if (pending === controller) status(error.message + (current ? ' 已保留上次图表。' : ''), true);
+  } finally {
+    if (pending === controller) {
+      $('refresh').disabled = false;
+      pending = null;
     }
-    quote = data;
-    renderQuote(data);
-    updateStatus();
-  } catch {
-    if (pending === controller) updateStatus('行情服务暂时无法连接，请重试。', true);
   }
 }
 
-function priceScale(points) {
-  const values = points.map(point => point.close);
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const rawStep = Math.max((max - min) / 3, 0.01);
-  const order = 10 ** Math.floor(Math.log10(rawStep));
-  const step = [1, 2, 2.5, 5, 10].find(size => size * order >= rawStep) * order;
-  const floor = Math.floor((min - step * .25) / step) * step;
-  const ceiling = Math.ceil((max + step * .25) / step) * step;
-  return { floor, ceiling, step };
+async function search(value) {
+  const query = value.normalize('NFKC').trim();
+  if (!query) return;
+  const id = ++generation;
+  pending?.abort();
+  pending = null;
+  current = null;
+  symbol = null;
+  input.value = query;
+  $('quote').hidden = true;
+  const demo = demos.includes(query.toUpperCase());
+  $('feed').hidden = demo;
+  $('feed-link').hidden = demo;
+  document.title = query + ' · 行情簿';
+  const url = new URL(location.href);
+  url.searchParams.set('q', query);
+  url.hash = '';
+  history.replaceState(null, '', url);
+  window.scrollTo(0, 0);
+  const feed = searchFeed(demo ? '' : query);
+  status('正在匹配股票…');
+  // Code searches can start immediately, independently of the news archive.
+  if (/^\d{6}$/.test(query) || demo) symbol = query.toUpperCase();
+  else {
+    const stock = await feed;
+    if (generation !== id) return;
+    symbol = stock?.code;
+  }
+  for (const button of document.querySelectorAll('[data-query]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.query === (symbol || query)));
+  }
+  if (symbol) loadQuote(demo ? 'day' : period);
+  else status();
 }
 
-function drawChart(activeIndex = -1) {
-  if (!quote || !ctx) return;
-  const points = quote.history.slice(-days);
-  const { width, height } = canvas.getBoundingClientRect();
-  if (!width || !height) return;
-  const ratio = window.devicePixelRatio || 1;
-  const pixelWidth = Math.round(width * ratio);
-  const pixelHeight = Math.round(height * ratio);
-  if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
-  if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
-  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  ctx.clearRect(0, 0, width, height);
-
-  const { floor, ceiling, step } = priceScale(points);
-  const left = 4;
-  const right = width - (ceiling >= 1000 ? 65 : 52);
-  const top = 12;
-  const bottom = height - 30;
-  const x = index => left + index * (right - left) / (points.length - 1);
-  const y = value => bottom - (value - floor) * (bottom - top) / (ceiling - floor);
-  chartLayout = { left, right, points };
-
-  ctx.font = '12px "Cascadia Mono", Consolas, monospace';
-  ctx.fillStyle = '#536760';
-  ctx.strokeStyle = '#e8eee9';
-  ctx.lineWidth = 1;
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'left';
-  const ticks = Math.round((ceiling - floor) / step);
-  for (let index = 0; index <= ticks; index += 1) {
-    const tick = floor + step * index;
-    const lineY = y(tick);
-    ctx.beginPath();
-    ctx.moveTo(left, lineY);
-    ctx.lineTo(right, lineY);
-    ctx.stroke();
-    ctx.fillText(number.format(tick), right + 8, lineY);
-  }
-
-  const labelCount = width < 430 ? 3 : 5;
-  for (let index = 0; index < labelCount; index += 1) {
-    const pointIndex = Math.round(index * (points.length - 1) / (labelCount - 1));
-    ctx.textAlign = index === 0 ? 'left' : index === labelCount - 1 ? 'right' : 'center';
-    ctx.fillText(points[pointIndex].date.slice(5).replace('-', '/'), x(pointIndex), height - 8);
-  }
-
-  const gradient = ctx.createLinearGradient(0, top, 0, bottom);
-  gradient.addColorStop(0, '#bde9d2');
-  gradient.addColorStop(1, '#edf8f1');
-  const line = new Path2D();
-  points.forEach((point, index) => {
-    if (index === 0) line.moveTo(x(index), y(point.close));
-    else line.lineTo(x(index), y(point.close));
-  });
-  const fill = new Path2D(line);
-  fill.lineTo(right, bottom);
-  fill.lineTo(left, bottom);
-  fill.closePath();
-  ctx.fillStyle = gradient;
-  ctx.fill(fill);
-  ctx.strokeStyle = '#207554';
-  ctx.lineWidth = 2.25;
-  ctx.lineJoin = 'round';
-  ctx.stroke(line);
-
-  const isHovering = activeIndex >= 0;
-  const markerIndex = isHovering ? activeIndex : points.length - 1;
-  const marker = points[markerIndex];
-  const markerX = x(markerIndex);
-  if (isHovering) {
-    ctx.beginPath();
-    ctx.moveTo(markerX, top);
-    ctx.lineTo(markerX, bottom);
-    ctx.strokeStyle = '#92b3a2';
-    ctx.lineWidth = 1;
-    ctx.setLineDash([4, 4]);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-  ctx.beginPath();
-  ctx.arc(markerX, y(marker.close), 4, 0, Math.PI * 2);
-  ctx.fillStyle = '#207554';
-  ctx.fill();
-  ctx.strokeStyle = '#fff';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-
-  tooltip.hidden = !isHovering;
-  if (isHovering) {
-    tooltip.textContent = `${marker.date} · ${number.format(marker.close)}`;
-    tooltip.style.left = `${Math.max(0, Math.min(markerX + 10, width - tooltip.offsetWidth))}px`;
-  }
-  canvas.setAttribute('aria-label', `${quote.symbol} 最近 ${days} 个交易日模拟收盘价，从 ${number.format(points[0].close)} 至 ${number.format(points.at(-1).close)} ${quote.currency}`);
+$('feed-form').onsubmit = event => { event.preventDefault(); search(input.value); };
+for (const btn of document.querySelectorAll('[data-query]')) btn.onclick = () => search(btn.dataset.query);
+for (const btn of document.querySelectorAll('[data-period]')) btn.onclick = () => loadQuote(btn.dataset.period);
+for (const btn of document.querySelectorAll('[data-days]')) {
+  btn.onclick = () => { days = +btn.dataset.days; render(); };
 }
-
-$('search-form').addEventListener('submit', event => {
-  event.preventDefault();
-  search(input.value);
+$('indicators').onchange = () => render({ keepZoom: true });
+$('refresh').onclick = () => loadQuote(period, true);
+$('reset').onclick = resetZoom;
+$('expand').onclick = async () => {
+  const panel = $('chart-panel');
+  if (document.fullscreenElement) await document.exitFullscreen();
+  else if (panel.requestFullscreen) await panel.requestFullscreen();
+  else panel.classList.toggle('expanded');
+  resizeChart();
+};
+document.addEventListener('fullscreenchange', () => {
+  const label = document.fullscreenElement ? '退出全屏' : '全屏图表';
+  $('expand').title = label;
+  $('expand').setAttribute('aria-label', label);
+  resizeChart();
 });
-for (const button of exampleButtons) {
-  button.addEventListener('click', () => search(button.dataset.symbol));
-}
-$('range').addEventListener('click', event => {
-  const button = event.target.closest('button[data-days]');
-  if (!button) return;
-  days = Number(button.dataset.days);
-  for (const tab of $('range').querySelectorAll('button')) {
-    tab.setAttribute('aria-pressed', String(tab === button));
-  }
-  drawChart();
-});
-canvas.addEventListener('pointermove', event => {
-  if (!chartLayout) return;
-  const { left, right, points } = chartLayout;
-  const fraction = (event.offsetX - left) / (right - left);
-  const index = Math.round(Math.min(1, Math.max(0, fraction)) * (points.length - 1));
-  drawChart(index);
-});
-canvas.addEventListener('pointerleave', () => drawChart());
-new ResizeObserver(() => drawChart()).observe(canvas);
 
-search('AAPL');
+function refreshDuringSession() {
+  if (document.hidden || pending || !current || current.source === 'mock') return;
+  const beijing = new Date(Date.now() + 8 * 3600000);
+  const clock = beijing.getUTCHours() * 100 + beijing.getUTCMinutes();
+  if (beijing.getUTCDay() % 6 && ((clock >= 925 && clock <= 1131) || (clock >= 1300 && clock <= 1502))) {
+    loadQuote(period, true);
+  }
+}
+setInterval(refreshDuringSession, 30000);
+document.addEventListener('visibilitychange', refreshDuringSession);
+search(new URL(location.href).searchParams.get('q')?.trim().slice(0, 48) || '600519');

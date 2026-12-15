@@ -1,6 +1,7 @@
 import { EnvHttpProxyAgent, fetch } from 'undici';
 
 const dispatcher = new EnvHttpProxyAgent();
+export const marketFetch = (url, options) => fetch(url, { ...options, dispatcher });
 const LIMIT = 5;
 const searchEndpoint = 'https://search-api-web.eastmoney.com/search/jsonp';
 export const sources = { news: '财经新闻', notice: '公司公告', research: '券商研报' };

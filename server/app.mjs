@@ -4,14 +4,16 @@ export const assetTypes = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/chart.js': ['chart.js', 'text/javascript; charset=utf-8'],
   '/feed.js': ['feed.js', 'text/javascript; charset=utf-8'],
+  '/echarts.min.js': ['../node_modules/echarts/dist/echarts.min.js', 'text/javascript; charset=utf-8'],
 };
 
-export function createApp(assets, collect) {
+export function createApp(assets, collect, fetcher) {
   return function handleRequest(request) {
     const url = new URL(request.url);
     if (url.pathname === '/api/health' && collect && request.method === 'GET') {
-      return Response.json({status: 'ok', source: 'mock', quoteSource: 'mock', feedVersion: 1,
+      return Response.json({status: 'ok', source: 'market', quoteSource: 'eastmoney/tencent', quoteVersion: 2, feedVersion: 1,
         archive: typeof process !== 'undefined' && process.env.DATABASE_URL ? 'postgres' : 'filesystem'});
     }
     if (url.pathname === '/api/feed') {
@@ -25,7 +27,7 @@ export function createApp(assets, collect) {
       });
     }
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
-      return quoteApi(request, url);
+      return quoteApi(request, url, fetcher);
     }
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD' } });
@@ -35,7 +37,8 @@ export function createApp(assets, collect) {
     }
     const [filename, contentType] = assetTypes[url.pathname];
     return new Response(request.method === 'HEAD' ? null : assets[filename], {
-      headers: { 'Content-Type': contentType, 'X-Content-Type-Options': 'nosniff' },
+      headers: { 'Content-Type': contentType, 'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': url.pathname === '/echarts.min.js' ? 'public, max-age=86400' : 'no-cache' },
     });
   };
 }
