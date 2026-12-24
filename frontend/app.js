@@ -1,4 +1,5 @@
 import { searchFeed } from './feed.js';
+import { loadAnalysis } from './analysis.js';
 import { showChart, resetZoom, resizeChart } from './chart.js';
 
 const $ = id => document.getElementById(id);
@@ -81,6 +82,7 @@ async function search(value) {
   const query = value.normalize('NFKC').trim();
   if (!query) return;
   const id = ++generation;
+  loadAnalysis();
   pending?.abort();
   pending = null;
   current = null;
@@ -110,6 +112,7 @@ async function search(value) {
   }
   if (symbol) loadQuote(demo ? 'day' : period);
   else status();
+  if (symbol && !demo) loadAnalysis(symbol, query);
 }
 
 $('feed-form').onsubmit = event => { event.preventDefault(); search(input.value); };
@@ -119,7 +122,10 @@ for (const btn of document.querySelectorAll('[data-days]')) {
   btn.onclick = () => { days = +btn.dataset.days; render(); };
 }
 $('indicators').onchange = () => render({ keepZoom: true });
-$('refresh').onclick = () => loadQuote(period, true);
+$('refresh').onclick = () => {
+  loadQuote(period, true);
+  if (!$('analysis').hidden) loadAnalysis(symbol, new URL(location.href).searchParams.get('q'));
+};
 $('reset').onclick = resetZoom;
 $('expand').onclick = async () => {
   const panel = $('chart-panel');

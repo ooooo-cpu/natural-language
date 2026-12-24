@@ -16,6 +16,7 @@
         <a class="brand" href="/"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></span>行情簿</a>
         <nav aria-label="页面导航">
           <a href="#quotes-section" id="quote-link">个股行情</a>
+          <a href="#analysis" id="analysis-link" hidden>综合分析</a>
           <a href="#feed" id="feed-link">场外资讯</a>
         </nav>
         <form id="feed-form" role="search">
@@ -88,6 +89,34 @@
             </div>
             <div class="chart-foot"><span id="source"></span><span id="range-label"></span></div>
           </section>
+        </div>
+      </section>
+      <section id="analysis" class="card feed-card" aria-labelledby="analysis-title" hidden>
+        <div class="analysis-head">
+          <h2 id="analysis-title">场内外综合分析</h2>
+          <a href="/reports/600519.html" target="_blank" rel="noopener">贵州茅台固定样本报告 ↗</a>
+        </div>
+        <p id="analysis-status" role="status" class="feed-meta"></p>
+        <button id="analysis-retry" type="button" hidden>重新分析</button>
+        <div id="analysis-body" hidden>
+          <div class="analysis-overview">
+            <dl id="analysis-scores"></dl>
+            <div>
+              <p id="analysis-summary"></p>
+              <div class="report-actions">
+                <a id="report-view" target="_blank" rel="noopener">查看完整报告 ↗</a>
+                <a id="report-download" download>下载 HTML</a>
+              </div>
+            </div>
+          </div>
+          <details id="analysis-detail">
+            <summary>查看各交易日的事件与得分</summary>
+            <div class="analysis-table">
+              <table><thead><tr><th>交易日</th><th>命中事件</th><th>文本</th><th>盘面</th><th>合成</th></tr></thead>
+              <tbody id="analysis-days"></tbody></table>
+            </div>
+          </details>
+          <p class="feed-meta">按已收盘日线配对，文本与盘面各占 50%，每隔 5 个交易日权重减半。指数范围 −100 至 +100，仅描述同期表现。</p>
         </div>
       </section>
       <section id="feed" aria-label="场外资讯" class="card feed-card">
